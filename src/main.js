@@ -13,6 +13,8 @@ const input = (label,id,value,type='number') => `<label>${label}<input id="${id}
 function shell(content){app.innerHTML=`<header><div><b>Калькулятор сделок</b><small>Расчёт по нормативам из Excel</small></div><button id="adminToggle" class="ghost">${admin?'Режим сотрудника':'Вход администратора'}</button></header><main>${content}</main><footer>Сохранённые расчёты хранят снимок исходных значений и результатов.</footer>`;document.querySelector('#adminToggle').onclick=()=>admin?employeeView():loginView();}
 function error(msg){const el=document.querySelector('#message'); if(el) el.textContent=msg;}
 async function load(){
+  const recovery = new URLSearchParams(location.hash.replace(/^#/, '')).get('type') === 'recovery';
+  if (recovery) { recoveryView(); return; }
   const {data,error:e}=await db.from('vehicle_models').select('*').eq('active',true).order('name');
   if(e){shell(`<section class="panel"><h2>Не удалось загрузить модели</h2><p>${e.message}</p><p>Проверьте URL, Publishable key и SQL-импорт в Supabase.</p></section>`);return;}
   models=data||[];
@@ -84,6 +86,21 @@ function csv(){
  const content='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(';')).join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));a.download='raschet-sdelki.csv';a.click();URL.revokeObjectURL(a.href);
 }
+
+function recoveryView(){
+ shell(`<section class="panel narrow"><h2>Новый пароль администратора</h2><p class="hint">Введите новый пароль дважды.</p><label>Новый пароль<input id="newPassword" type="password" minlength="8" autocomplete="new-password"></label><label>Повторите пароль<input id="confirmPassword" type="password" minlength="8" autocomplete="new-password"></label><div class="actions"><button id="updatePassword">Сохранить пароль</button></div><p id="message" class="message"></p></section>`);
+ document.querySelector('#updatePassword').onclick=async()=>{
+  const password=v('newPassword'), confirm=v('confirmPassword');
+  if(password.length<8){error('Пароль должен содержать не менее 8 символов.');return;}
+  if(password!==confirm){error('Пароли не совпадают.');return;}
+  const {error:e}=await db.auth.updateUser({password});
+  if(e){error('Не удалось изменить пароль: '+e.message);return;}
+  history.replaceState(null,'',location.pathname);
+  error('Пароль успешно изменён. Теперь войдите с новым паролем.');
+  setTimeout(()=>loginView(),900);
+ };
+}
+
 function loginView(){shell(`<section class="panel narrow"><h2>Вход администратора</h2><label>Email<input id="email" type="email" value="nikitakonoshonok@bk.ru"></label><label>Пароль<input id="password" type="password" autocomplete="current-password"></label><div class="actions"><button id="login">Войти</button><button id="cancel" class="secondary">Назад</button></div><p id="message" class="message"></p></section>`);document.querySelector('#cancel').onclick=employeeView;document.querySelector('#login').onclick=async()=>{const {data,error:e}=await db.auth.signInWithPassword({email:v('email'),password:v('password')});if(e){error(e.message);return;}session=data.session;admin=true;adminView();};}
 async function adminView(){
  admin=true;
