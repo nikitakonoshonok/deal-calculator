@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import * as XLSX from 'xlsx';
 import './style.css';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -45,10 +46,10 @@ async function loadCatalog(){
  renderCalculator();
 }
 const discounts = [
- ['discount_ti','Скидка за ТИ (D13)'],
- ['discount_credit','Скидка за кредит (D14)'],
- ['discount_paid_option','Скидка за ДО (D15)'],
- ['discount_spk','Скидка от СПК (D16)']
+ ['discount_ti','Скидка за ТИ'],
+ ['discount_credit','Скидка за кредит'],
+ ['discount_paid_option','Скидка за ДО'],
+ ['discount_spk','Скидка от СПК']
 ];
 function selectedTrim(){return trims.find(t=>t.id===chosenTrim)||trims.find(t=>t.model_id===chosenModel);}
 function selectedRules(){return rules.filter(r=>r.trim_id===chosenTrim);}
@@ -72,16 +73,16 @@ function renderCalculator(){
  <label>Модель<select id="model">${models.map(m=>`<option value="${m.id}" ${m.id===chosenModel?'selected':''}>${esc(m.model_name)}</option>`).join('')}</select></label>
  <label>Комплектация<select id="trim">${trims.filter(x=>x.model_id===chosenModel).map(x=>`<option value="${x.id}" ${x.id===chosenTrim?'selected':''}>${esc(x.trim_name)}</option>`).join('')}</select></label>
  <div class="fields">
- ${field('РРЦ, ₽','rrp',t.rrp)}
- ${field('Себестоимость, ₽','cost',t.cost)}
- ${field('Поддержка по формуле C5, ₽','base_support',t.base_support??0)}
- ${field('КВ, ₽','kv',t.kv)}
- ${field('Подарочный опцион, ₽','gift_option',t.gift_option)}
- ${field('Маржа подарочного опциона','gift_margin',t.gift_margin)}
- ${field('Платный опцион, ₽','paid_option',t.paid_option)}
- ${field('Маржа платного опциона','paid_margin',t.paid_margin)}
+ ${field('РРЦ, ₽','rrp',t.rrp,true)}
+ ${field('Себестоимость, ₽','cost',t.cost,true)}
+ ${field('Поддержка, ₽','base_support',t.base_support??0,true)}
+ ${field('КВ, ₽','kv',t.kv,true)}
+ ${field('Подарочный опцион, ₽','gift_option',t.gift_option,true)}
+ ${field('Маржа подарочного опциона','gift_margin',t.gift_margin,true)}
+ ${field('Платный опцион, ₽','paid_option',t.paid_option,true)}
+ ${field('Маржа платного опциона','paid_margin',t.paid_margin,true)}
  </div>
- <h3>Скидки продавца (D13–D16)</h3><div class="fields">${discounts.map(([id,label])=>field(label,id,0)).join('')}</div>
+ <h3>Скидки продавца</h3><div class="fields">${discounts.map(([id,label])=>field(label,id,0)).join('')}</div>
  <h3>Поддержка ДМР</h3><p class="muted">Выбранные суммы увеличивают ЖОК и не изменяют цену автомобиля.</p>
  <div class="checks">${r.map(x=>`<label class="check"><input type="checkbox" id="rule_${x.id}"><span>${esc(x.rule_label)} — ${money(x.amount)}</span></label>`).join('')||'Правила ДМР для комплектации не настроены.'}</div>
  <h3>Клиент и сделка</h3><div class="fields">
@@ -90,11 +91,11 @@ function renderCalculator(){
  <label>Комментарий<input id="comment" type="text"></label>
  <label>VIN<input id="vin" type="text"></label>
  </div>
- <div class="actions"><button id="save">Сохранить сделку</button><button id="csv" class="light">Выгрузить CSV</button><button id="print" class="light">Печать / PDF</button></div><p id="msg"></p>
+ <div class="actions"><button id="save">Сохранить сделку</button><button id="xlsx" class="light">Выгрузить Excel</button><button id="print" class="light">Печать / PDF</button></div><p id="msg"></p>
  </section>
  <section class="panel result"><h2>Результат расчёта</h2><div class="hero"><small>ЖОК с поддержкой ДМР</small><strong id="jok">—</strong></div>
- <div class="stats"><div><small>Ж</small><b id="j">—</b></div><div><small>О</small><b id="o">—</b></div><div><small>КВ</small><b id="k">—</b></div><div><small>Скидки D13–D16</small><b id="discount">—</b></div><div><small>Цена с подарком D18</small><b id="price">—</b></div><div><small>Платный опцион D19</small><b id="paid">—</b></div><div><small>Поддержка ДМР</small><b id="dmr">—</b></div></div>
- <p class="muted">Ж=(C6−C7+C5)−D17; О=(C3×D3)+(C4×D4); ЖОК=Ж+О+КВ+ДМР. Цена с подарком=C6+C3−D17.</p>
+ <div class="stats"><div><small>Ж</small><b id="j">—</b></div><div><small>О</small><b id="o">—</b></div><div><small>КВ</small><b id="k">—</b></div><div><small>Скидки</small><b id="discount">—</b></div><div><small>Цена с подарком</small><b id="price">—</b></div><div><small>Платный опцион</small><b id="paid">—</b></div><div><small>Поддержка ДМР</small><b id="dmr">—</b></div></div>
+ 
  </section></div>
  ${profile.role==='admin'?'<section class="panel"><h2>Администрирование</h2><p>Редактирование цен, нормативов и сумм ДМР по каждой комплектации.</p><button id="admin">Открыть настройки</button></section>':''}
  <section class="panel"><h2>История сделок</h2><label>Поиск по телефону клиента<input id="searchPhone" type="tel" placeholder="+7..."></label><button id="search">Найти сделки</button><div id="history"></div></section>`);
@@ -103,7 +104,7 @@ function renderCalculator(){
  document.querySelectorAll('input[type=number],input[type=checkbox]').forEach(x=>x.addEventListener('input',calc));
  calc();
  document.querySelector('#save').onclick=saveDeal;
- document.querySelector('#csv').onclick=exportCsv;
+ document.querySelector('#xlsx').onclick=exportXlsx;
  document.querySelector('#print').onclick=()=>window.print();
  document.querySelector('#search').onclick=searchDeals;
  if(profile.role==='admin')document.querySelector('#admin').onclick=adminPanel;
@@ -125,10 +126,29 @@ async function searchDeals(){
  if(error){document.querySelector('#history').textContent=error.message;return;}
  document.querySelector('#history').innerHTML=(data||[]).map(d=>`<div class="historyrow"><b>${esc(d.model_name_snapshot)} — ${esc(d.trim_name_snapshot)}</b><span>${new Date(d.created_at).toLocaleString('ru-RU')} · ${esc(d.seller_name_snapshot)} · ЖОК ${money(d.results?.JOK)}</span></div>`).join('')||'Сделок по этому номеру нет.';
 }
-function exportCsv(){
- calc();const rows=[['Показатель','Значение'],['Модель',models.find(x=>x.id===chosenModel).model_name],['Комплектация',selectedTrim().trim_name],['Ж',result.J],['О',result.O],['КВ',result.K],['ДМР',result.dmr],['ЖОК',result.JOK],['Скидки',result.discount],['Цена с подарком',result.price]];
- const data='\\ufeff'+rows.map(r=>r.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(';')).join('\\r\\n');
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));a.download='deal.csv';a.click();URL.revokeObjectURL(a.href);
+function exportXlsx(){
+ calc();
+ const t=selectedTrim(), m=models.find(x=>x.id===chosenModel);
+ const chosen=selectedRules().filter(r=>document.getElementById('rule_'+r.id)?.checked);
+ const rows=[
+  ['Показатель','Значение'],
+  ['Клиент',val('clientName')],
+  ['Телефон',val('phone')],
+  ['Продавец',profile.full_name],
+  ['Модель',m?.model_name||''],
+  ['Комплектация',t?.trim_name||''],
+  ['Ж',result.J],['О',result.O],['КВ',result.K],
+  ['Скидки продавца',result.discount],['Поддержка ДМР',result.dmr],
+  ['ЖОК',result.JOK],['Цена с подарком',result.price],
+  ['Платный опцион',result.paidOption],
+  ['Комментарий',val('comment')],['VIN',val('vin')],
+  ...chosen.map(r=>[r.rule_label,n(r.amount)])
+ ];
+ const ws=XLSX.utils.aoa_to_sheet(rows);
+ ws['!cols']=[{wch:28},{wch:32}];
+ const wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,ws,'Сделка');
+ XLSX.writeFile(wb,'deal.xlsx');
 }
 async function adminPanel(){
  const t=selectedTrim();
