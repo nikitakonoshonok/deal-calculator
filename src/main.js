@@ -3,123 +3,150 @@ import './style.css';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
-const db = createClient(url, key);
 const app = document.querySelector('#app');
-const money = n => new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(Number(n)||0)+' ₽';
-const num = v => Number(v)||0;
-let models=[], norms=[], selected=null, admin=false, session=null, latest=null;
+const money = n => new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(Number(n)||0)+' ₽';
+const n = v => Number(v)||0;
+const db = url && key ? createClient(url,key) : null;
+let user=null, profile=null, models=[], trims=[], rules=[], chosenModel='', chosenTrim='', result=null;
 
-const input = (label,id,value,type='number') => `<label>${label}<input id="${id}" type="${type}" value="${value ?? ''}" ${type==='number'?'step="1"':''}></label>`;
-function shell(content){app.innerHTML=`<header><div><b>Калькулятор сделок</b><small>Расчёт по нормативам из Excel</small></div><button id="adminToggle" class="ghost">${admin?'Режим сотрудника':'Вход администратора'}</button></header><main>${content}</main><footer>Сохранённые расчёты хранят снимок исходных значений и результатов.</footer>`;document.querySelector('#adminToggle').onclick=()=>admin?employeeView():loginView();}
-function error(msg){const el=document.querySelector('#message'); if(el) el.textContent=msg;}
-async function load(){
-  const recovery = new URLSearchParams(location.hash.replace(/^#/, '')).get('type') === 'recovery';
-  if (recovery) { recoveryView(); return; }
-  const {data,error:e}=await db.from('vehicle_models').select('*').eq('active',true).order('name');
-  if(e){shell(`<section class="panel"><h2>Не удалось загрузить модели</h2><p>${e.message}</p><p>Проверьте URL, Publishable key и SQL-импорт в Supabase.</p></section>`);return;}
-  models=data||[];
-  if(!models.length){shell(`<section class="panel"><h2>Список моделей пуст</h2><p>Проверьте, что SQL-файл импорта выполнен без ошибок.</p></section>`);return;}
-  selected=models[0]; await loadNorms(); employeeView();
+const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const msg = (s, bad=false) => { const el=document.querySelector('#msg'); if(el){el.textContent=s;el.className=bad?'error':'notice';} };
+const field = (label,id,value=0,disabled=false) => `<label>${label}<input id="${id}" type="number" step="0.01" value="${esc(value)}" ${disabled?'disabled':''}></label>`;
+const val = id => document.getElementById(id)?.value ?? '';
+
+function frame(body, title='Калькулятор сделок') {
+ app.innerHTML=`<header><div><b>${title}</b><small>${profile?esc(profile.full_name)+' · '+profile.role:''}</small></div>${user?'<button id="logout" class="light">Выйти</button>':''}</header><main>${body}</main><footer>Сохранённые сделки содержат снимок исходных параметров и результатов.</footer>`;
+ document.querySelector('#logout')?.addEventListener('click',async()=>{await db.auth.signOut();location.reload();});
 }
-async function loadNorms(){
- const {data}=await db.from('model_norms').select('*').eq('model_id',selected.id).order('norm_label');
- norms=data||[];
+function login(){
+ frame(`<section class="panel narrow"><h2>Вход в калькулятор</h2><label>Email<input id="email" type="email" autocomplete="username"></label><label>Пароль<input id="password" type="password" autocomplete="current-password"></label><button id="login">Войти</button><p id="msg"></p></section>`);
+ document.querySelector('#login').onclick=async()=>{const {error}=await db.auth.signInWithPassword({email:val('email'),password:val('password')});if(error){msg(error.message,true);return;}await boot();};
 }
-function formMarkup(){
- const d=selected.discounts||{}, lim=selected.limits||{};
- return `<div class="layout"><section class="panel"><h2>Параметры сделки</h2>
- <label>Модель / комплектация<select id="model">${models.map(m=>`<option value="${m.id}" ${m.id===selected.id?'selected':''}>${m.name}</option>`).join('')}</select></label>
+async function boot(){
+ if(!db){frame('<section class="panel"><h2>Не настроено подключение</h2><p>Добавьте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY в переменные окружения Vercel.</p></section>');return;}
+ const {data:{session}}=await db.auth.getSession();
+ if(!session){login();return;}
+ user=session.user;
+ const {data:p,error:pe}=await db.from('profiles').select('full_name,role,active').eq('user_id',user.id).maybeSingle();
+ if(pe||!p||!p.active){await db.auth.signOut();frame('<section class="panel"><h2>Нет доступа</h2><p>Учётная запись не активирована администратором.</p></section>');return;}
+ profile=p;
+ await loadCatalog();
+}
+async function loadCatalog(){
+ const [mr,tr,sr]=await Promise.all([
+  db.from('vehicle_models').select('id,model_name,active').eq('active',true).order('model_name'),
+  db.from('vehicle_trims').select('*').eq('active',true).order('trim_name'),
+  db.from('support_rules').select('*').eq('active',true).order('rule_code')
+ ]);
+ if(mr.error||tr.error||sr.error){frame(`<section class="panel"><h2>Ошибка загрузки справочников</h2><p>${esc(mr.error?.message||tr.error?.message||sr.error?.message)}</p></section>`);return;}
+ models=mr.data||[];trims=tr.data||[];rules=sr.data||[];
+ if(!models.length||!trims.length){frame('<section class="panel"><h2>Справочник пуст</h2><p>Проверьте таблицы моделей и комплектаций.</p></section>');return;}
+ chosenModel=models[0].id; chosenTrim=trims.find(t=>t.model_id===chosenModel)?.id||'';
+ renderCalculator();
+}
+const discounts = [
+ ['discount_ti','Скидка за ТИ (D13)'],
+ ['discount_credit','Скидка за кредит (D14)'],
+ ['discount_paid_option','Скидка за ДО (D15)'],
+ ['discount_spk','Скидка от СПК (D16)']
+];
+function selectedTrim(){return trims.find(t=>t.id===chosenTrim)||trims.find(t=>t.model_id===chosenModel);}
+function selectedRules(){return rules.filter(r=>r.trim_id===chosenTrim);}
+function calc(){
+ const t=selectedTrim(); if(!t)return;
+ const d=discounts.reduce((s,[id])=>s+n(val(id)),0);
+ const J=(n(val('rrp'))-n(val('cost'))+n(val('base_support')))-d;
+ const O=n(val('gift_option'))*n(val('gift_margin'))+n(val('paid_option'))*n(val('paid_margin'));
+ const K=n(val('kv'));
+ const dmr=selectedRules().reduce((s,r)=>s?(s):s,0); // checkbox amounts are added below
+ const dmrTotal=selectedRules().filter(r=>document.getElementById('rule_'+r.id)?.checked).reduce((s,r)=>s+n(r.amount),0);
+ result={J,O,K,discount:d,price:n(val('rrp'))+n(val('gift_option'))-d,paidOption:n(val('paid_option')),dmr:dmrTotal,JOK:J+O+K+dmrTotal};
+ for(const [id,x] of Object.entries({j:J,o:O,k:K,discount:d,price:result.price,paid:result.paidOption,dmr:dmrTotal,jok:result.JOK}))document.getElementById(id).textContent=money(x);
+}
+function renderCalculator(){
+ const t=selectedTrim(); if(!t){frame('<section class="panel">Для выбранной модели пока нет комплектаций.</section>');return;}
+ const model=models.find(m=>m.id===chosenModel);
+ const r=selectedRules();
+ frame(`<div class="layout"><section class="panel">
+ <h2>Параметры сделки</h2>
+ <label>Модель<select id="model">${models.map(m=>`<option value="${m.id}" ${m.id===chosenModel?'selected':''}>${esc(m.model_name)}</option>`).join('')}</select></label>
+ <label>Комплектация<select id="trim">${trims.filter(x=>x.model_id===chosenModel).map(x=>`<option value="${x.id}" ${x.id===chosenTrim?'selected':''}>${esc(x.trim_name)}</option>`).join('')}</select></label>
  <div class="fields">
- ${input('РРЦ, ₽ (C6)','rrp',selected.rrp)}
- ${input('Себестоимость, ₽ (C7)','cost',selected.cost)}
- ${input('Поддержка ДМР, ₽ (C5)','support',selected.support)}
- ${input('КВ, ₽ (C12)','kv',selected.kv)}
- ${input('Подарочный опцион, ₽ (C3)','gift',selected.gift_option)}
- ${input('Маржинальность подарка (D3)','giftMargin',selected.gift_margin,'number')}
- ${input('Платный опцион, ₽ (C4)','paid',selected.paid_option)}
- ${input('Маржинальность платного ДО (D4)','paidMargin',selected.paid_margin)}
- </div><h3>Скидки (D13:D16)</h3><div class="fields">
- ${input('За ТИ, ₽','d0',d.trade_in)}
- ${input('За кредит, ₽','d1',d.credit)}
- ${input('За ДО, ₽','d2',d.paid_options)}
- ${input('От СПК, ₽','d3',d.spk)}
+ ${field('РРЦ, ₽','rrp',t.rrp)}
+ ${field('Себестоимость, ₽','cost',t.cost)}
+ ${field('Поддержка по формуле C5, ₽','base_support',t.base_support??0)}
+ ${field('КВ, ₽','kv',t.kv)}
+ ${field('Подарочный опцион, ₽','gift_option',t.gift_option)}
+ ${field('Маржа подарочного опциона','gift_margin',t.gift_margin)}
+ ${field('Платный опцион, ₽','paid_option',t.paid_option)}
+ ${field('Маржа платного опциона','paid_margin',t.paid_margin)}
  </div>
- <h3>Данные сделки</h3><div class="fields">
- ${input('Сотрудник','employee','','text')}
- ${input('Клиент / комментарий','client','','text')}
- ${input('VIN','vin','','text')}
- </div><div class="actions"><button id="save">Сохранить расчёт</button><button id="csv" class="secondary">Скачать CSV</button><button id="pdf" class="secondary">Печать / PDF</button></div><p id="message" class="message"></p></section>
- <section class="panel result"><h2>Результат расчёта</h2><div class="hero"><small>ЖОК · D12</small><strong id="jok">—</strong></div><div class="stats">
- <div><small>Ж · A12</small><b id="j">—</b></div><div><small>О · B12</small><b id="o">—</b></div><div><small>КВ · C12</small><b id="k">—</b></div><div><small>Скидка всего · D17</small><b id="discount">—</b></div><div><small>Цена с подарком · D18</small><b id="price">—</b></div><div><small>Платный ДОП · D19</small><b id="paidOut">—</b></div></div>
- <h3>Нормативы листа</h3><div class="norms">${norms.length?norms.map(n=>`<div><span>${n.norm_label}</span><b>${money(n.amount)}</b></div>`).join(''):'Отдельные плановые нормативы в исходном листе не заполнены.'}</div>
- <p class="hint">Формулы: Ж=(РРЦ−себестоимость+поддержка)−скидка; О=(подарочный ДО×маржа)+(платный ДО×маржа); ЖОК=Ж+О+КВ.</p></section></div>
- <section class="panel history"><h2>История расчётов</h2><p class="hint">Общая история доступна администратору после входа. У сотрудников список сделок закрыт.</p></section>`;
-}
-function getVals(){
- return {rrp:num(v('rrp')),cost:num(v('cost')),support:num(v('support')),kv:num(v('kv')),gift:num(v('gift')),giftMargin:num(v('giftMargin')),paid:num(v('paid')),paidMargin:num(v('paidMargin')),discounts:[num(v('d0')),num(v('d1')),num(v('d2')),num(v('d3'))]};
-}
-function v(id){return document.getElementById(id)?.value ?? ''}
-function calculate(){
- const x=getVals(), discount=x.discounts.reduce((a,b)=>a+b,0);
- const J=(x.rrp-x.cost+x.support)-discount, O=x.gift*x.giftMargin+x.paid*x.paidMargin, K=x.kv;
- latest={J,O,K,JOK:J+O+K,discount,price:x.rrp+x.gift-discount,paidOption:x.paid};
- for(const [id,val] of Object.entries({j:J,o:O,k:K,jok:J+O+K,discount,price:latest.price,paidOut:x.paid})) document.getElementById(id).textContent=money(val);
-}
-function bindForm(){
- document.querySelector('#model').onchange=async e=>{selected=models.find(m=>m.id===e.target.value);await loadNorms();employeeView();};
- document.querySelectorAll('input').forEach(el=>el.addEventListener('input',calculate));
- calculate();
+ <h3>Скидки продавца (D13–D16)</h3><div class="fields">${discounts.map(([id,label])=>field(label,id,0)).join('')}</div>
+ <h3>Поддержка ДМР</h3><p class="muted">Выбранные суммы увеличивают ЖОК и не изменяют цену автомобиля.</p>
+ <div class="checks">${r.map(x=>`<label class="check"><input type="checkbox" id="rule_${x.id}"><span>${esc(x.rule_label)} — ${money(x.amount)}</span></label>`).join('')||'Правила ДМР для комплектации не настроены.'}</div>
+ <h3>Клиент и сделка</h3><div class="fields">
+ <label>Телефон клиента<input id="phone" type="tel" placeholder="+7..." required></label>
+ <label>Имя клиента<input id="clientName" type="text"></label>
+ <label>Комментарий<input id="comment" type="text"></label>
+ <label>VIN<input id="vin" type="text"></label>
+ </div>
+ <div class="actions"><button id="save">Сохранить сделку</button><button id="csv" class="light">Выгрузить CSV</button><button id="print" class="light">Печать / PDF</button></div><p id="msg"></p>
+ </section>
+ <section class="panel result"><h2>Результат расчёта</h2><div class="hero"><small>ЖОК с поддержкой ДМР</small><strong id="jok">—</strong></div>
+ <div class="stats"><div><small>Ж</small><b id="j">—</b></div><div><small>О</small><b id="o">—</b></div><div><small>КВ</small><b id="k">—</b></div><div><small>Скидки D13–D16</small><b id="discount">—</b></div><div><small>Цена с подарком D18</small><b id="price">—</b></div><div><small>Платный опцион D19</small><b id="paid">—</b></div><div><small>Поддержка ДМР</small><b id="dmr">—</b></div></div>
+ <p class="muted">Ж=(C6−C7+C5)−D17; О=(C3×D3)+(C4×D4); ЖОК=Ж+О+КВ+ДМР. Цена с подарком=C6+C3−D17.</p>
+ </section></div>
+ ${profile.role==='admin'?'<section class="panel"><h2>Администрирование</h2><p>Редактирование цен, нормативов и сумм ДМР по каждой комплектации.</p><button id="admin">Открыть настройки</button></section>':''}
+ <section class="panel"><h2>История сделок</h2><label>Поиск по телефону клиента<input id="searchPhone" type="tel" placeholder="+7..."></label><button id="search">Найти сделки</button><div id="history"></div></section>`);
+ document.querySelector('#model').onchange=e=>{chosenModel=e.target.value;chosenTrim=trims.find(x=>x.model_id===chosenModel)?.id||'';renderCalculator();};
+ document.querySelector('#trim').onchange=e=>{chosenTrim=e.target.value;renderCalculator();};
+ document.querySelectorAll('input[type=number],input[type=checkbox]').forEach(x=>x.addEventListener('input',calc));
+ calc();
  document.querySelector('#save').onclick=saveDeal;
- document.querySelector('#csv').onclick=csv;
- document.querySelector('#pdf').onclick=()=>window.print();
+ document.querySelector('#csv').onclick=exportCsv;
+ document.querySelector('#print').onclick=()=>window.print();
+ document.querySelector('#search').onclick=searchDeals;
+ if(profile.role==='admin')document.querySelector('#admin').onclick=adminPanel;
 }
-function employeeView(){admin=false;shell(formMarkup());bindForm();}
 async function saveDeal(){
- calculate();
- const x=getVals(), payload={employee_name:v('employee').trim()||'Не указано',client_note:v('client'),vin:v('vin'),model_id:selected.id,model_name_snapshot:selected.name,inputs:{...x,model:{...selected},norms:[...norms]},results:{...latest},formula_version:'1.0'};
- const {error:e}=await db.from('deals').insert(payload);
- if(e){error('Не удалось сохранить: '+e.message);return;}
- error('Расчёт сохранён в общей базе.');
+ calc();const phone=val('phone').trim();if(!phone){msg('Укажи обязательный телефон клиента.',true);return;}
+ const normalized=phone.replace(/\D/g,'');if(normalized.length<10){msg('Проверь номер телефона.',true);return;}
+ const {data:client,error:ce}=await db.from('clients').upsert({phone_normalized:normalized,phone_display:phone,created_by:user.id},{onConflict:'phone_normalized'}).select().single();
+ if(ce){msg(ce.message,true);return;}
+ const t=selectedTrim(),m=models.find(x=>x.id===chosenModel);
+ const chosen=selectedRules().filter(r=>document.getElementById('rule_'+r.id)?.checked).map(r=>({code:r.rule_code,label:r.rule_label,amount:n(r.amount)}));
+ const inputs={rrp:n(val('rrp')),cost:n(val('cost')),base_support:n(val('base_support')),kv:n(val('kv')),gift_option:n(val('gift_option')),gift_margin:n(val('gift_margin')),paid_option:n(val('paid_option')),paid_margin:n(val('paid_margin')),discounts:Object.fromEntries(discounts.map(([id,label])=>[id,{label,amount:n(val(id))}])),support_rules:chosen};
+ const {error}=await db.from('deals').insert({created_by:user.id,seller_name_snapshot:profile.full_name,client_id:client.id,client_phone_snapshot:phone,client_name:val('clientName'),comment:val('comment'),vin:val('vin'),model_name_snapshot:m.model_name,trim_name_snapshot:t.trim_name,trim_id:t.id,selected_support:chosen,inputs,results:result,formula_version:'2.0'});
+ if(error){msg(error.message,true);return;}msg('Сделка сохранена.');
 }
-function csv(){
- calculate();const rows=[['Показатель','Значение'],['Модель',selected.name],['Ж',latest.J],['О',latest.O],['КВ',latest.K],['ЖОК',latest.JOK],['Скидка всего',latest.discount],['Цена с подарком',latest.price],['Платный ДОП',latest.paidOption]];
- const content='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(';')).join('\r\n');
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));a.download='raschet-sdelki.csv';a.click();URL.revokeObjectURL(a.href);
+async function searchDeals(){
+ const phone=val('searchPhone').replace(/\D/g,'');if(phone.length<10){msg('Введи полный номер телефона для поиска.',true);return;}
+ const {data,error}=await db.from('deals').select('created_at,seller_name_snapshot,model_name_snapshot,trim_name_snapshot,results,client_phone_snapshot').eq('client_phone_snapshot',val('searchPhone').trim()).order('created_at',{ascending:false});
+ if(error){document.querySelector('#history').textContent=error.message;return;}
+ document.querySelector('#history').innerHTML=(data||[]).map(d=>`<div class="historyrow"><b>${esc(d.model_name_snapshot)} — ${esc(d.trim_name_snapshot)}</b><span>${new Date(d.created_at).toLocaleString('ru-RU')} · ${esc(d.seller_name_snapshot)} · ЖОК ${money(d.results?.JOK)}</span></div>`).join('')||'Сделок по этому номеру нет.';
 }
-
-function recoveryView(){
- shell(`<section class="panel narrow"><h2>Новый пароль администратора</h2><p class="hint">Введите новый пароль дважды.</p><label>Новый пароль<input id="newPassword" type="password" minlength="8" autocomplete="new-password"></label><label>Повторите пароль<input id="confirmPassword" type="password" minlength="8" autocomplete="new-password"></label><div class="actions"><button id="updatePassword">Сохранить пароль</button></div><p id="message" class="message"></p></section>`);
- document.querySelector('#updatePassword').onclick=async()=>{
-  const password=v('newPassword'), confirm=v('confirmPassword');
-  if(password.length<8){error('Пароль должен содержать не менее 8 символов.');return;}
-  if(password!==confirm){error('Пароли не совпадают.');return;}
-  const {error:e}=await db.auth.updateUser({password});
-  if(e){error('Не удалось изменить пароль: '+e.message);return;}
-  history.replaceState(null,'',location.pathname);
-  error('Пароль успешно изменён. Теперь войдите с новым паролем.');
-  setTimeout(()=>loginView(),900);
+function exportCsv(){
+ calc();const rows=[['Показатель','Значение'],['Модель',models.find(x=>x.id===chosenModel).model_name],['Комплектация',selectedTrim().trim_name],['Ж',result.J],['О',result.O],['КВ',result.K],['ДМР',result.dmr],['ЖОК',result.JOK],['Скидки',result.discount],['Цена с подарком',result.price]];
+ const data='\\ufeff'+rows.map(r=>r.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(';')).join('\\r\\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));a.download='deal.csv';a.click();URL.revokeObjectURL(a.href);
+}
+async function adminPanel(){
+ const t=selectedTrim();
+ frame(`<section class="panel"><h2>Настройки комплектации</h2><label>Модель<select id="am">${models.map(m=>`<option value="${m.id}" ${m.id===chosenModel?'selected':''}>${esc(m.model_name)}</option>`).join('')}</select></label><label>Комплектация<select id="at">${trims.filter(x=>x.model_id===chosenModel).map(x=>`<option value="${x.id}" ${x.id===chosenTrim?'selected':''}>${esc(x.trim_name)}</option>`).join('')}</select></label><div id="adminFields"></div><button id="saveAdmin">Сохранить параметры</button><button id="back" class="light">Назад</button><p id="msg"></p></section>`);
+ const fill=()=>{
+  chosenModel=val('am');chosenTrim=val('at');const x=selectedTrim();const rr=selectedRules();
+  document.querySelector('#adminFields').innerHTML=`<div class="fields">
+  ${field('РРЦ','a_rrp',x.rrp)}${field('Себестоимость','a_cost',x.cost)}${field('Поддержка C5','a_base',x.base_support??0)}${field('КВ','a_kv',x.kv)}${field('Подарочный опцион','a_gift',x.gift_option)}${field('Маржа подарка','a_gm',x.gift_margin)}${field('Платный опцион','a_paid',x.paid_option)}${field('Маржа платного опциона','a_pm',x.paid_margin)}
+  </div><h3>Суммы поддержки ДМР</h3><div class="fields">${rr.map(r=>field(r.rule_label,'rule_'+r.id,r.amount)).join('')}</div>`;
+ };
+ document.querySelector('#am').onchange=()=>{chosenModel=val('am');const first=trims.find(x=>x.model_id===chosenModel);chosenTrim=first?.id||'';document.querySelector('#at').innerHTML=trims.filter(x=>x.model_id===chosenModel).map(x=>`<option value="${x.id}">${esc(x.trim_name)}</option>`).join('');fill();};
+ document.querySelector('#at').onchange=()=>{chosenTrim=val('at');fill();};
+ document.querySelector('#back').onclick=renderCalculator;fill();
+ document.querySelector('#saveAdmin').onclick=async()=>{
+  const patch={rrp:n(val('a_rrp')),cost:n(val('a_cost')),base_support:n(val('a_base')),kv:n(val('a_kv')),gift_option:n(val('a_gift')),gift_margin:n(val('a_gm')),paid_option:n(val('a_paid')),paid_margin:n(val('a_pm'))};
+  const {error}=await db.from('vehicle_trims').update(patch).eq('id',chosenTrim);if(error){msg(error.message,true);return;}
+  for(const r of selectedRules()){const amount=n(val('rule_'+r.id));const {error:e}=await db.from('support_rules').update({amount}).eq('id',r.id);if(e){msg(e.message,true);return;}r.amount=amount;}
+  Object.assign(selectedTrim(),patch);msg('Параметры комплектации сохранены.');
  };
 }
-
-function loginView(){shell(`<section class="panel narrow"><h2>Вход администратора</h2><label>Email<input id="email" type="email" value="nikitakonoshonok@bk.ru"></label><label>Пароль<input id="password" type="password" autocomplete="current-password"></label><div class="actions"><button id="login">Войти</button><button id="cancel" class="secondary">Назад</button></div><p id="message" class="message"></p></section>`);document.querySelector('#cancel').onclick=employeeView;document.querySelector('#login').onclick=async()=>{const {data,error:e}=await db.auth.signInWithPassword({email:v('email'),password:v('password')});if(e){error(e.message);return;}session=data.session;admin=true;adminView();};}
-async function adminView(){
- admin=true;
- const {data:deals,error:e}=await db.from('deals').select('*').order('created_at',{ascending:false}).limit(250);
- const rows=(deals||[]).map(d=>`<tr><td>${new Date(d.created_at).toLocaleString('ru-RU')}</td><td>${d.employee_name||''}</td><td>${d.model_name_snapshot||''}</td><td>${d.client_note||''}</td><td>${money(d.results?.JOK)}</td></tr>`).join('');
- shell(`<section class="panel"><div class="between"><h2>История всех сделок</h2><button id="logout" class="secondary">Выйти</button></div>${e?`<p class="message">${e.message}</p>`:`<div class="tablewrap"><table><thead><tr><th>Дата</th><th>Сотрудник</th><th>Модель</th><th>Клиент</th><th>ЖОК</th></tr></thead><tbody>${rows||'<tr><td colspan="5">Сделок пока нет</td></tr>'}</tbody></table></div>`}</section>
- <section class="panel"><h2>Нормативы и цены моделей</h2><p class="hint">Изменения здесь применяются к новым расчётам. Уже сохранённые сделки остаются со снимком старых данных.</p><div class="fields"><label>Модель<select id="editModel">${models.map(m=>`<option value="${m.id}">${m.name}</option>`).join('')}</select></label></div><div id="editFields"></div><button id="saveModel">Сохранить параметры модели</button><p id="message" class="message"></p></section>`);
- document.querySelector('#logout').onclick=async()=>{await db.auth.signOut();session=null;employeeView();};
- const select=document.querySelector('#editModel');select.onchange=()=>renderEdit(select.value);renderEdit(select.value);
- document.querySelector('#saveModel').onclick=saveModel;
-}
-function renderEdit(id){
- const m=models.find(x=>x.id===id);if(!m)return;
- const d=m.discounts||{},l=m.limits||{};
- document.querySelector('#editFields').innerHTML=`<div class="fields">${input('РРЦ','e_rrp',m.rrp)}${input('Себестоимость','e_cost',m.cost)}${input('Поддержка','e_support',m.support)}${input('КВ','e_kv',m.kv)}${input('Подарочный опцион','e_gift',m.gift_option)}${input('Маржа подарка','e_gm',m.gift_margin)}${input('Платный опцион','e_paid',m.paid_option)}${input('Маржа платного ДО','e_pm',m.paid_margin)}${input('Лимит ТИ','e_ti',l.trade_in)}${input('Лимит маржи подарка','e_gml',l.gift_margin)}${input('Лимит маржи КВ','e_kml',l.kv_margin)}</div>`;
-}
-async function saveModel(){
- const id=document.querySelector('#editModel').value,m=models.find(x=>x.id===id);
- const patch={rrp:num(v('e_rrp')),cost:num(v('e_cost')),support:num(v('e_support')),kv:num(v('e_kv')),gift_option:num(v('e_gift')),gift_margin:num(v('e_gm')),paid_option:num(v('e_paid')),paid_margin:num(v('e_pm')),limits:{trade_in:num(v('e_ti')),gift_margin:num(v('e_gml')),kv_margin:num(v('e_kml'))}};
- const {error:e}=await db.from('vehicle_models').update(patch).eq('id',id);
- if(e){error(e.message);return;}Object.assign(m,patch);error('Параметры модели обновлены.');}
-load();
+boot();
