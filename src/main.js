@@ -76,11 +76,11 @@ function renderCalculator(){
  ${field('РРЦ, ₽','rrp',t.rrp,true)}
  ${field('Себестоимость, ₽','cost',t.cost,true)}
  ${field('Поддержка, ₽','base_support',t.base_support??0,true)}
- ${field('КВ, ₽','kv',t.kv,true)}
- ${field('Подарочный опцион, ₽','gift_option',t.gift_option,true)}
- ${field('Маржа подарочного опциона','gift_margin',t.gift_margin,true)}
- ${field('Платный опцион, ₽','paid_option',t.paid_option,true)}
- ${field('Маржа платного опциона','paid_margin',t.paid_margin,true)}
+ ${field('КВ, ₽','kv',t.kv)}
+ ${field('Подарочный опцион, ₽','gift_option',t.gift_option)}
+ ${field('Маржа подарочного опциона','gift_margin',t.gift_margin)}
+ ${field('Платный опцион, ₽','paid_option',t.paid_option)}
+ ${field('Маржа платного опциона','paid_margin',t.paid_margin)}
  </div>
  <h3>Скидки продавца</h3><div class="fields">${discounts.map(([id,label])=>field(label,id,0)).join('')}</div>
  <h3>Поддержка ДМР</h3><p class="muted">Выбранные суммы увеличивают ЖОК и не изменяют цену автомобиля.</p>
@@ -156,14 +156,14 @@ async function adminPanel(){
  const fill=()=>{
   chosenModel=val('am');chosenTrim=val('at');const x=selectedTrim();const rr=selectedRules();
   document.querySelector('#adminFields').innerHTML=`<div class="fields">
-  ${field('РРЦ','a_rrp',x.rrp)}${field('Себестоимость','a_cost',x.cost)}${field('Поддержка C5','a_base',x.base_support??0)}${field('КВ','a_kv',x.kv)}${field('Подарочный опцион','a_gift',x.gift_option)}${field('Маржа подарка','a_gm',x.gift_margin)}${field('Платный опцион','a_paid',x.paid_option)}${field('Маржа платного опциона','a_pm',x.paid_margin)}
-  </div><h3>Суммы поддержки ДМР</h3><div class="fields">${rr.map(r=>field(r.rule_label,'rule_'+r.id,r.amount)).join('')}</div>`;
+  ${field('РРЦ','a_rrp',x.rrp)}${field('Себестоимость','a_cost',x.cost)}
+  </div><h3>Суммы поддержки ДМР</h3><div class="fields">${rr.map(r=>field(r.rule_label,'rule_'+r.id,r.amount)).join('')}</div>`
  };
  document.querySelector('#am').onchange=()=>{chosenModel=val('am');const first=trims.find(x=>x.model_id===chosenModel);chosenTrim=first?.id||'';document.querySelector('#at').innerHTML=trims.filter(x=>x.model_id===chosenModel).map(x=>`<option value="${x.id}">${esc(x.trim_name)}</option>`).join('');fill();};
  document.querySelector('#at').onchange=()=>{chosenTrim=val('at');fill();};
  document.querySelector('#back').onclick=renderCalculator;fill();
  document.querySelector('#saveAdmin').onclick=async()=>{
-  const patch={rrp:n(val('a_rrp')),cost:n(val('a_cost')),base_support:n(val('a_base')),kv:n(val('a_kv')),gift_option:n(val('a_gift')),gift_margin:n(val('a_gm')),paid_option:n(val('a_paid')),paid_margin:n(val('a_pm'))};
+  const patch={rrp:n(val('a_rrp')),cost:n(val('a_cost'))};
   const {error}=await db.from('vehicle_trims').update(patch).eq('id',chosenTrim);if(error){msg(error.message,true);return;}
   for(const r of selectedRules()){const amount=n(val('rule_'+r.id));const {error:e}=await db.from('support_rules').update({amount}).eq('id',r.id);if(e){msg(e.message,true);return;}r.amount=amount;}
   Object.assign(selectedTrim(),patch);msg('Параметры комплектации сохранены.');
