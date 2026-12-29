@@ -128,7 +128,7 @@ function renderCalculator(){
  <div class="stats"><div><small>Ж</small><b id="j">—</b></div><div><small>О</small><b id="o">—</b></div><div><small>КВ</small><b id="k">—</b></div><div><small>Скидки</small><b id="discount">—</b></div><div><small>Цена с подарком</small><b id="price">—</b></div><div><small>Платный опцион</small><b id="paid">—</b></div><div><small>Поддержка ДМР</small><b id="dmr">—</b></div></div>
  
  </section></div>
- ${profile.role==='admin'?'<section class="panel"><h2>Администрирование</h2><p>Редактирование цен, нормативов и сумм ДМР по каждой комплектации.</p><button id="admin">Открыть настройки</button></section>':''}
+ ${profile.role==='admin'?'<section class="panel"><h2>Администрирование</h2><p>Редактирование цен, нормативов и сумм ДМР по каждой комплектации.</p><button id="admin">Открыть настройки</button><h3>Пригласить продавца</h3><div class="fields"><label>Имя продавца<input id="inviteSellerName" type="text" placeholder="Имя и фамилия"></label><label>Email продавца<input id="inviteSellerEmail" type="email" placeholder="seller@example.com"></label></div><button id="inviteSellerBtn" type="button">Отправить приглашение на почту</button><p id="inviteSellerMsg"></p></section>':''}
  <section class="panel"><h2>История сделок</h2><label>Поиск по телефону клиента<input id="searchPhone" type="tel" placeholder="+7..."></label><button id="search">Найти сделки</button><div id="history"></div></section>`);
  document.querySelector('#model').onchange=e=>{chosenModel=e.target.value;chosenTrim=trims.find(x=>x.model_id===chosenModel)?.id||'';renderCalculator();};
  document.querySelector('#trim').onchange=e=>{chosenTrim=e.target.value;renderCalculator();};
@@ -138,7 +138,25 @@ function renderCalculator(){
  document.querySelector('#xlsx').onclick=exportXlsx;
  document.querySelector('#print').onclick=()=>window.print();
  document.querySelector('#search').onclick=searchDeals;
- if(profile.role==='admin')document.querySelector('#admin').onclick=adminPanel;
+ if(profile.role==='admin')document.querySelector('#admin').onclick=adminPanel;const inviteBtn=document.querySelector('#inviteSellerBtn');
+if(inviteBtn){
+  inviteBtn.onclick=async()=>{
+    const full_name=document.querySelector('#inviteSellerName').value.trim();
+    const email=document.querySelector('#inviteSellerEmail').value.trim();
+    const status=document.querySelector('#inviteSellerMsg');
+    if(!full_name||!email){
+      status.textContent='Укажи имя и email продавца.';
+      return;
+    }
+    inviteBtn.disabled=true;
+    status.textContent='Отправляем приглашение...';
+    const {data,error}=await db.functions.invoke('invite-seller',{
+      body:{email,full_name}
+    });
+    inviteBtn.disabled=false;
+    status.textContent=error?(error.message||'Ошибка отправки приглашения'):'Приглашение отправлено на почту продавца.';
+  };
+}
 }
 async function saveDeal(){
  calc();const phone=val('phone').trim();if(!phone){msg('Укажи обязательный телефон клиента.',true);return;}
