@@ -8,7 +8,9 @@ const app = document.querySelector('#app');
 const money = n => new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(Number(n)||0)+' ₽';
 const n = v => Number(v)||0;
 const db = url && key ? createClient(url,key) : null;
-let user=null, profile=null, models=[], trims=[], rules=[], chosenModel='', chosenTrim='', result=null, recoveryMode=false;
+const recoveryParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+const recoveryQuery = new URLSearchParams(location.search);
+let user=null, profile=null, models=[], trims=[], rules=[], chosenModel='', chosenTrim='', result=null, recoveryMode=(recoveryParams.get('type')==='recovery' || recoveryQuery.get('type')==='recovery');
 
 // Show a dedicated password form when Supabase processes a recovery link.
 if (db) {
@@ -32,7 +34,7 @@ function frame(body, title='Калькулятор сделок') {
 function login(){
  frame(`<section class="panel narrow"><h2>Вход в калькулятор</h2><label>Email<input id="email" type="email" autocomplete="username"></label><label>Пароль<input id="password" type="password" autocomplete="current-password"></label><button id="login">Войти</button><button id="forgot" class="light">Забыли пароль?</button><p id="msg"></p></section>`);
  document.querySelector('#login').onclick=async()=>{const {error}=await db.auth.signInWithPassword({email:val('email'),password:val('password')});if(error){msg(error.message,true);return;}await boot();};
- document.querySelector('#forgot').onclick=async()=>{const email=val('email').trim();if(!email){msg('Сначала укажи email учётной записи.',true);return;}const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error){msg(error.message,true);return;}msg('Письмо для восстановления отправлено. Открой ссылку из письма на этом устройстве.');};
+ document.querySelector('#forgot').onclick=async()=>{const email=val('email').trim();if(!email){msg('Сначала укажи email учётной записи.',true);return;}const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/reset-password'});if(error){msg(error.message,true);return;}msg('Письмо для восстановления отправлено. Открой ссылку из письма на этом устройстве.');};
 }
 
 function renderPasswordUpdate(){
