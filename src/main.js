@@ -8,7 +8,17 @@ const app = document.querySelector('#app');
 const money = n => new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(Number(n)||0)+' ₽';
 const n = v => Number(v)||0;
 const db = url && key ? createClient(url,key) : null;
-let user=null, profile=null, models=[], trims=[], rules=[], chosenModel='', chosenTrim='', result=null;
+let user=null, profile=null, models=[], trims=[], rules=[], chosenModel='', chosenTrim='', result=null, recoveryMode=false;
+
+// Show a dedicated password form when Supabase processes a recovery link.
+if (db) {
+ db.auth.onAuthStateChange((event) => {
+  if (event === 'PASSWORD_RECOVERY') {
+   recoveryMode = true;
+   setTimeout(renderPasswordUpdate, 0);
+  }
+ });
+}
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const msg = (s, bad=false) => { const el=document.querySelector('#msg'); if(el){el.textContent=s;el.className=bad?'error':'notice';} };
@@ -20,10 +30,29 @@ function frame(body, title='Калькулятор сделок') {
  document.querySelector('#logout')?.addEventListener('click',async()=>{await db.auth.signOut();location.reload();});
 }
 function login(){
- frame(`<section class="panel narrow"><h2>Вход в калькулятор</h2><label>Email<input id="email" type="email" autocomplete="username"></label><label>Пароль<input id="password" type="password" autocomplete="current-password"></label><button id="login">Войти</button><p id="msg"></p></section>`);
+ frame(`<section class="panel narrow"><h2>Вход в калькулятор</h2><label>Email<input id="email" type="email" autocomplete="username"></label><label>Пароль<input id="password" type="password" autocomplete="current-password"></label><button id="login">Войти</button><button id="forgot" class="light">Забыли пароль?</button><p id="msg"></p></section>`);
  document.querySelector('#login').onclick=async()=>{const {error}=await db.auth.signInWithPassword({email:val('email'),password:val('password')});if(error){msg(error.message,true);return;}await boot();};
+ document.querySelector('#forgot').onclick=async()=>{const email=val('email').trim();if(!email){msg('Сначала укажи email учётной записи.',true);return;}const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error){msg(error.message,true);return;}msg('Письмо для восстановления отправлено. Открой ссылку из письма на этом устройстве.');};
 }
+
+function renderPasswordUpdate(){
+ frame(`<section class="panel narrow"><h2>Установка нового пароля</h2><p>Придумай новый пароль для учётной записи администратора.</p><label>Новый пароль<input id="newPassword" type="password" autocomplete="new-password" minlength="8"></label><label>Повтори новый пароль<input id="confirmPassword" type="password" autocomplete="new-password" minlength="8"></label><button id="updatePassword">Сохранить новый пароль</button><p id="msg"></p></section>`, 'Калькулятор сделок · Новый пароль');
+ document.querySelector('#updatePassword').onclick=async()=>{
+  const password=val('newPassword'), confirm=val('confirmPassword');
+  if(password.length<8){msg('Пароль должен содержать не менее 8 символов.',true);return;}
+  if(password!==confirm){msg('Пароли не совпадают.',true);return;}
+  const {error}=await db.auth.updateUser({password});
+  if(error){msg(error.message,true);return;}
+  recoveryMode=false;
+  await db.auth.signOut();
+  history.replaceState(null,document.title,location.pathname);
+  login();
+  msg('Пароль изменён. Теперь войди с новым паролем.');
+ };
+}
+
 async function boot(){
+ if(recoveryMode)return;
  if(!db){frame('<section class="panel"><h2>Не настроено подключение</h2><p>Добавьте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY в переменные окружения Vercel.</p></section>');return;}
  const {data:{session}}=await db.auth.getSession();
  if(!session){login();return;}
