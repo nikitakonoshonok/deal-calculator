@@ -17,7 +17,7 @@ if (db) {
  db.auth.onAuthStateChange((event) => {
   if (event === 'PASSWORD_RECOVERY') {
    recoveryMode = true;
-   setTimeout(renderPasswordUpdate, 0);
+   setTimeout(boot, 0);
   }
  });
 }
@@ -38,7 +38,7 @@ function login(){
 }
 
 function renderPasswordUpdate(){
- frame(`<section class="panel narrow"><h2>Установка нового пароля</h2><p>Придумай новый пароль для учётной записи администратора.</p><label>Новый пароль<input id="newPassword" type="password" autocomplete="new-password" minlength="8"></label><label>Повтори новый пароль<input id="confirmPassword" type="password" autocomplete="new-password" minlength="8"></label><button id="updatePassword">Сохранить новый пароль</button><p id="msg"></p></section>`, 'Калькулятор сделок · Новый пароль');
+ frame(`<section class="panel narrow"><h2>Установка нового пароля</h2><p>Придумайте новый пароль для своей учётной записи.</p><label>Новый пароль<input id="newPassword" type="password" autocomplete="new-password" minlength="8"></label><label>Повтори новый пароль<input id="confirmPassword" type="password" autocomplete="new-password" minlength="8"></label><button id="updatePassword">Сохранить новый пароль</button><p id="msg"></p></section>`, 'Калькулятор сделок · Новый пароль');
  document.querySelector('#updatePassword').onclick=async()=>{
   const password=val('newPassword'), confirm=val('confirmPassword');
   if(password.length<8){msg('Пароль должен содержать не менее 8 символов.',true);return;}
@@ -46,22 +46,89 @@ function renderPasswordUpdate(){
   const {error}=await db.auth.updateUser({password});
   if(error){msg(error.message,true);return;}
   recoveryMode=false;
-  await db.auth.signOut();
-  history.replaceState(null,document.title,location.pathname);
+  await db.auth.signOut({scope:'local'});
+  user=null; profile=null;
+  history.replaceState(null,document.title,'/');
   login();
   msg('Пароль изменён. Теперь войди с новым паролем.');
  };
 }
 
+
+// Edge Functions use the signed-in user's token; no privileged keys in browser code.
+async function invokeStaffFunction(name, body){
+ const {data:{session},error:sessionError}=await db.auth.getSession();
+ if(sessionError||!session?.access_token||session.user.id!==user?.id){
+  throw new Error('Сессия истекла. Выйдите и войдите снова.');
+ }
+ const {data,error}=await db.functions.invoke(name,{
+  body,
+  headers:{Authorization:'Bearer '+session.access_token}
+ });
+ if(error){
+  let detail='';
+  try {
+   const payload=await error.context?.json();
+   if(typeof payload?.error==='string')detail=payload.error;
+   else if(typeof payload?.message==='string')detail=payload.message;
+  } catch {}
+  throw new Error(detail||error.message||'Ошибка связи с сервером.');
+ }
+ if(data?.success!==true){
+  throw new Error(typeof data?.error==='string'?data.error:'Сервер не подтвердил выполнение операции.');
+ }
+ return data;
+}
+
+function renderMandatoryPasswordChange(){
+ frame(`<section class="panel narrow"><h2>Первый вход</h2><p>Для начала работы замените временный пароль на собственный.</p>
+ <form id="mandatoryPasswordForm">
+ <label>Текущий временный пароль<input id="currentPassword" type="password" autocomplete="current-password" required></label>
+ <label>Новый пароль<input id="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+ <label>Повторите новый пароль<input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+ <button id="changePasswordBtn" type="submit">Сохранить новый пароль</button>
+ </form><p id="msg" role="status" aria-live="polite"></p></section>`, 'Калькулятор сделок · Первый вход');
+ const form=document.querySelector('#mandatoryPasswordForm');
+ const button=document.querySelector('#changePasswordBtn');
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(button.disabled)return;
+  const current_password=val('currentPassword'), password=val('newPassword'), confirm=val('confirmPassword');
+  if(!current_password){msg('Введите текущий пароль.',true);return;}
+  if(password.length<8||new TextEncoder().encode(password).length>72){msg('Новый пароль: минимум 8 символов и не более 72 байт.',true);return;}
+  if(password!==confirm){msg('Пароли не совпадают.',true);return;}
+  if(password===current_password){msg('Новый пароль должен отличаться от временного.',true);return;}
+  button.disabled=true;
+  msg('Сохраняем новый пароль...');
+  try{
+   await invokeStaffFunction('change-password',{current_password,password});
+   form.reset();
+   const {error}=await db.auth.signOut({scope:'local'});
+   if(error){
+    msg('Пароль изменён. Нажмите «Выйти» и войдите с новым паролем.',false);
+    return;
+   }
+   user=null;profile=null;recoveryMode=false;
+   history.replaceState(null,document.title,'/');
+   login();
+   msg('Пароль изменён. Войдите с новым паролем.');
+  }catch(error){
+   if(form.isConnected)msg(error.message||'Не удалось сменить пароль.',true);
+  }finally{button.disabled=false;}
+ };
+}
+
 async function boot(){
- if(recoveryMode)return;
  if(!db){frame('<section class="panel"><h2>Не настроено подключение</h2><p>Добавьте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY в переменные окружения Vercel.</p></section>');return;}
  const {data:{session}}=await db.auth.getSession();
- if(!session){login();return;}
+ if(!session){user=null;profile=null;recoveryMode=false;login();return;}
  user=session.user;
- const {data:p,error:pe}=await db.from('profiles').select('full_name,role,active').eq('user_id',user.id).maybeSingle();
+ const {data:p,error:pe}=await db.from('profiles').select('full_name,role,active,must_change_password').eq('user_id',user.id).maybeSingle();
  if(pe||!p||!p.active){await db.auth.signOut();frame('<section class="panel"><h2>Нет доступа</h2><p>Учётная запись не активирована администратором.</p></section>');return;}
  profile=p;
+ if(recoveryMode){renderPasswordUpdate();return;}
+ if(p.must_change_password===true){renderMandatoryPasswordChange();return;}
+ if(p.must_change_password!==false){frame('<section class="panel"><h2>Нет доступа</h2><p>Не удалось проверить статус пароля. Обратитесь к администратору.</p></section>');return;}
  await loadCatalog();
 }
 async function loadCatalog(){
@@ -128,7 +195,7 @@ function renderCalculator(){
  <div class="stats"><div><small>Ж</small><b id="j">—</b></div><div><small>О</small><b id="o">—</b></div><div><small>КВ</small><b id="k">—</b></div><div><small>Скидки</small><b id="discount">—</b></div><div><small>Цена с подарком</small><b id="price">—</b></div><div><small>Платный опцион</small><b id="paid">—</b></div><div><small>Поддержка ДМР</small><b id="dmr">—</b></div></div>
  
  </section></div>
- ${profile.role==='admin'?'<section class="panel"><h2>Администрирование</h2><p>Редактирование цен, нормативов и сумм ДМР по каждой комплектации.</p><button id="admin">Открыть настройки</button><h3>Пригласить продавца</h3><div class="fields"><label>Имя продавца<input id="inviteSellerName" type="text" placeholder="Имя и фамилия"></label><label>Email продавца<input id="inviteSellerEmail" type="email" placeholder="seller@example.com"></label></div><button id="inviteSellerBtn" type="button">Отправить приглашение на почту</button><p id="inviteSellerMsg"></p></section>':''}
+ ${profile.role==='admin'?'<section class="panel"><h2>Администрирование</h2><p>Редактирование цен, нормативов и сумм ДМР по каждой комплектации.</p><button id="admin">Открыть настройки</button><h3>Сотрудники</h3><button id="createSellerPanel" type="button">Создать продавца</button></section>':''}
  <section class="panel"><h2>История сделок</h2><label>Поиск по телефону клиента<input id="searchPhone" type="tel" placeholder="+7..."></label><button id="search">Найти сделки</button><div id="history"></div></section>`);
  document.querySelector('#model').onchange=e=>{chosenModel=e.target.value;chosenTrim=trims.find(x=>x.model_id===chosenModel)?.id||'';renderCalculator();};
  document.querySelector('#trim').onchange=e=>{chosenTrim=e.target.value;renderCalculator();};
@@ -138,25 +205,76 @@ function renderCalculator(){
  document.querySelector('#xlsx').onclick=exportXlsx;
  document.querySelector('#print').onclick=()=>window.print();
  document.querySelector('#search').onclick=searchDeals;
- if(profile.role==='admin')document.querySelector('#admin').onclick=adminPanel;const inviteBtn=document.querySelector('#inviteSellerBtn');
-if(inviteBtn){
-  inviteBtn.onclick=async()=>{
-    const full_name=document.querySelector('#inviteSellerName').value.trim();
-    const email=document.querySelector('#inviteSellerEmail').value.trim();
-    const status=document.querySelector('#inviteSellerMsg');
-    if(!full_name||!email){
-      status.textContent='Укажи имя и email продавца.';
-      return;
-    }
-    inviteBtn.disabled=true;
-    status.textContent='Отправляем приглашение...';
-    const {data,error}=await db.functions.invoke('invite-seller',{
-      body:{email,full_name}
-    });
-    inviteBtn.disabled=false;
-    status.textContent=error?(error.message||'Ошибка отправки приглашения'):'Приглашение отправлено на почту продавца.';
-  };
+ if(profile.role==='admin'){
+  document.querySelector('#admin').onclick=adminPanel;
+  document.querySelector('#createSellerPanel').onclick=renderCreateSeller;
+ }
 }
+
+function renderCreateSeller(){
+ if(profile?.role!=='admin'||profile.active!==true||profile.must_change_password!==false)return;
+ frame(`<section class="panel narrow">
+ <h2>Создание продавца</h2>
+ <form id="createSellerForm">
+ <label>Имя продавца<input id="sellerName" type="text" maxlength="120" autocomplete="off" required></label>
+ <label>Email продавца<input id="sellerEmail" type="email" placeholder="seller@example.com" autocomplete="off" required></label>
+ <button id="createSellerBtn" type="submit">Создать продавца</button>
+ </form>
+ <p id="msg" role="status" aria-live="polite"></p>
+ <div id="sellerCredentials" hidden>
+ <style>@media print { #sellerCredentials { display:none !important; } }</style>
+ <h3>Данные для первого входа</h3>
+ <label>Логин<input id="createdSellerEmail" type="text" readonly autocomplete="off"></label>
+ <label>Временный пароль<input id="createdSellerPassword" type="text" readonly autocomplete="off" spellcheck="false"></label>
+ <button id="copyCredentials" type="button" class="light">Скопировать данные для входа</button>
+ <p>Передайте продавцу данные лично или по защищённому каналу. Письмо не отправляется. Пароль показывается только сейчас; при первом входе продавец должен его сменить.</p>
+ <button id="clearCredentials" type="button" class="light">Скрыть данные</button>
+ </div>
+ <button id="back" type="button" class="light">Вернуться к калькулятору</button>
+ </section>`, 'Калькулятор сделок · Сотрудники');
+ const form=document.querySelector('#createSellerForm');
+ const button=document.querySelector('#createSellerBtn');
+ const back=document.querySelector('#back');
+ const logout=document.querySelector('#logout');
+ const credentials=document.querySelector('#sellerCredentials');
+ const emailOut=document.querySelector('#createdSellerEmail');
+ const passwordOut=document.querySelector('#createdSellerPassword');
+ const clear=()=>{emailOut.value='';passwordOut.value='';credentials.hidden=true;};
+ back.onclick=()=>{clear();renderCalculator();};
+ document.querySelector('#clearCredentials').onclick=()=>{clear();msg('Данные для входа скрыты.');};
+ document.querySelector('#copyCredentials').onclick=async()=>{
+  try{
+   await navigator.clipboard.writeText('Калькулятор: '+location.origin+'\nЛогин: '+emailOut.value+'\nВременный пароль: '+passwordOut.value);
+   msg('Данные скопированы.');
+  }catch{passwordOut.select();msg('Скопируйте логин и пароль вручную.',true);}
+ };
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(button.disabled)return;
+  if(!credentials.hidden){msg('Сначала передайте или скопируйте предыдущие данные и нажмите «Скрыть данные».',true);return;}
+  const full_name=val('sellerName').trim(),email=val('sellerEmail').trim().toLowerCase();
+  if(!full_name||full_name.length>120||!/^\S+@\S+\.\S+$/.test(email)){
+   msg('Укажите имя и корректный email продавца.',true);return;
+  }
+  button.disabled=true;back.disabled=true;if(logout)logout.disabled=true;
+  msg('Создаём учётную запись...');
+  try{
+   const data=await invokeStaffFunction('create-seller',{email,full_name});
+   if(typeof data.temporary_password!=='string'||!data.temporary_password){
+    throw new Error('Учётная запись могла быть создана, но временный пароль не получен. Не создавайте её повторно без проверки.');
+   }
+   if(!form.isConnected)return;
+   emailOut.value=data.email||email;
+   passwordOut.value=data.temporary_password;
+   credentials.hidden=false;
+   form.reset();
+   msg('Продавец успешно создан.');
+  }catch(error){
+   if(form.isConnected)msg(error.message||'Не удалось создать продавца.',true);
+  }finally{
+   button.disabled=false;back.disabled=false;if(logout)logout.disabled=false;
+  }
+ };
 }
 async function saveDeal(){
  calc();const phone=val('phone').trim();if(!phone){msg('Укажи обязательный телефон клиента.',true);return;}
