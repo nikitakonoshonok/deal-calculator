@@ -56,12 +56,13 @@ function selectedRules(){return rules.filter(r=>r.trim_id===chosenTrim);}
 function calc(){
  const t=selectedTrim(); if(!t)return;
  const d=discounts.reduce((s,[id])=>s+n(val(id)),0);
- const J=(n(val('rrp'))-n(val('cost'))+n(val('base_support')))-d-n(val('gift_option'));
+ const price=n(val('rrp'))-d;
+ const J=price-n(val('cost'))+n(val('base_support'))-n(val('gift_option'));
  const O=n(val('paid_option'))*n(val('paid_margin'))/100;
  const K=n(val('kv'));
  const dmr=selectedRules().reduce((s,r)=>s?(s):s,0); // checkbox amounts are added below
  const dmrTotal=selectedRules().filter(r=>document.getElementById('rule_'+r.id)?.checked).reduce((s,r)=>s+n(r.amount),0);
- result={J,O,K,discount:d,price:n(val('rrp'))+n(val('gift_option'))-d,paidOption:n(val('paid_option')),dmr:dmrTotal,JOK:J+O+K+dmrTotal};
+ result={J,O,K,discount:d,price,paidOption:n(val('paid_option')),dmr:dmrTotal,JOK:J+O+K+dmrTotal};
  for(const [id,x] of Object.entries({j:J,o:O,k:K,discount:d,price:result.price,paid:result.paidOption,dmr:dmrTotal,jok:result.JOK}))document.getElementById(id).textContent=money(x);
 }
 function renderCalculator(){
