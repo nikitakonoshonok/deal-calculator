@@ -56,8 +56,8 @@ function selectedRules(){return rules.filter(r=>r.trim_id===chosenTrim);}
 function calc(){
  const t=selectedTrim(); if(!t)return;
  const d=discounts.reduce((s,[id])=>s+n(val(id)),0);
- const J=(n(val('rrp'))-n(val('cost'))+n(val('base_support')))-d;
- const O=n(val('gift_option'))*n(val('gift_margin'))+n(val('paid_option'))*n(val('paid_margin'));
+ const J=(n(val('rrp'))-n(val('cost'))+n(val('base_support')))-d-n(val('gift_option'));
+ const O=n(val('paid_option'))*n(val('paid_margin'))/100;
  const K=n(val('kv'));
  const dmr=selectedRules().reduce((s,r)=>s?(s):s,0); // checkbox amounts are added below
  const dmrTotal=selectedRules().filter(r=>document.getElementById('rule_'+r.id)?.checked).reduce((s,r)=>s+n(r.amount),0);
@@ -78,9 +78,8 @@ function renderCalculator(){
  ${field('Поддержка, ₽','base_support',t.base_support??0,true)}
  ${field('КВ, ₽','kv',t.kv)}
  ${field('Подарочный опцион, ₽','gift_option',t.gift_option)}
- ${field('Маржа подарочного опциона','gift_margin',t.gift_margin)}
  ${field('Платный опцион, ₽','paid_option',t.paid_option)}
- ${field('Маржа платного опциона','paid_margin',t.paid_margin)}
+ ${field('Маржа платного опциона, %','paid_margin',t.paid_margin??0)}
  </div>
  <h3>Скидки продавца</h3><div class="fields">${discounts.map(([id,label])=>field(label,id,0)).join('')}</div>
  <h3>Поддержка ДМР</h3><p class="muted">Выбранные суммы увеличивают ЖОК и не изменяют цену автомобиля.</p>
@@ -116,7 +115,7 @@ async function saveDeal(){
  if(ce){msg(ce.message,true);return;}
  const t=selectedTrim(),m=models.find(x=>x.id===chosenModel);
  const chosen=selectedRules().filter(r=>document.getElementById('rule_'+r.id)?.checked).map(r=>({code:r.rule_code,label:r.rule_label,amount:n(r.amount)}));
- const inputs={rrp:n(val('rrp')),cost:n(val('cost')),base_support:n(val('base_support')),kv:n(val('kv')),gift_option:n(val('gift_option')),gift_margin:n(val('gift_margin')),paid_option:n(val('paid_option')),paid_margin:n(val('paid_margin')),discounts:Object.fromEntries(discounts.map(([id,label])=>[id,{label,amount:n(val(id))}])),support_rules:chosen};
+ const inputs={rrp:n(val('rrp')),cost:n(val('cost')),base_support:n(val('base_support')),kv:n(val('kv')),gift_option:n(val('gift_option')),paid_option:n(val('paid_option')),paid_margin:n(val('paid_margin')),discounts:Object.fromEntries(discounts.map(([id,label])=>[id,{label,amount:n(val(id))}])),support_rules:chosen};
  const {error}=await db.from('deals').insert({created_by:user.id,seller_name_snapshot:profile.full_name,client_id:client.id,client_phone_snapshot:phone,client_name:val('clientName'),comment:val('comment'),vin:val('vin'),model_name_snapshot:m.model_name,trim_name_snapshot:t.trim_name,trim_id:t.id,selected_support:chosen,inputs,results:result,formula_version:'2.0'});
  if(error){msg(error.message,true);return;}msg('Сделка сохранена.');
 }
