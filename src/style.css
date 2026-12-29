@@ -188,6 +188,59 @@ details summary{font-weight:bold;cursor:pointer}
  #view-contract input:not([type=checkbox]),#view-contract select,#view-contract textarea,#view-contract button{min-height:44px;font-size:16px}
  #view-contract .equipment-row textarea,#view-contract .equipment-row .remove-equipment{height:44px;min-height:44px}
 }
+/* Калькулятор: крупный шрифт (21 px для модели и комплектации).
+   Стили ограничены текущей вкладкой и не затрагивают контракт. */
+#view-calculator h1{max-width:1440px;margin:0 auto 13px;font-size:26px;line-height:1.2}
+#view-calculator .calculator-layout{max-width:1440px;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr);gap:14px}
+#view-calculator .panel{padding:15px;margin-bottom:12px}
+#view-calculator .panel:last-child{margin-bottom:0}
+#view-calculator h2{font-size:22px;line-height:1.2;margin-bottom:11px;color:#142328}
+#view-calculator .fields{gap:9px 13px}
+#view-calculator .fields+.fields{margin-top:11px}
+#view-calculator label{font-size:17px;line-height:1.2;font-weight:600;color:#3d5056;gap:5px}
+#view-calculator input:not([type=checkbox]),#view-calculator select{font-size:19px;line-height:1.2;font-weight:400;padding:8px 10px;min-height:41px}
+#view-calculator input[readonly],#view-calculator input:disabled{color:#2c4047;font-weight:600;background:#edf1f2}
+#view-calculator .fields:has(#model){grid-template-columns:minmax(0,.76fr) minmax(0,1.24fr)}
+#view-calculator label:has(#model),#view-calculator label:has(#trim){font-size:19px;color:#203e44;font-weight:700}
+#view-calculator #model,#view-calculator #trim{font-size:21px;font-weight:600;min-height:48px;padding:9px 10px;color:#153a3e;border-color:#a6c4c5}
+#view-calculator #model:disabled,#view-calculator #trim:disabled{color:#43535a;border-color:#d5dfe1}
+#view-calculator #model option,#view-calculator #trim option{font-size:19px;font-weight:400}
+#view-calculator .checks{gap:6px 12px}
+#view-calculator .check span{overflow-wrap:anywhere;min-width:0}
+#view-calculator .check{font-size:17px;line-height:1.25;color:#25363c;font-weight:600;padding:6px 0}
+#view-calculator .check input[type=checkbox]{width:19px;height:19px}
+#view-calculator .check b{font-size:17px;font-variant-numeric:tabular-nums}
+#view-calculator .hero{padding:20px}
+#view-calculator .hero small{font-size:19px;line-height:1.25;color:#c3d9dc}
+#view-calculator .hero strong{font-size:clamp(36px,3.4vw,46px);margin:11px 0 15px}
+#view-calculator .metric{font-size:18px;line-height:1.25;padding:8px 0}
+#view-calculator .metric b{font-size:19px}
+#view-calculator .hero .metric b{font-size:21px}
+#view-calculator #percent{font-size:20px}
+#view-calculator button{font-size:18px;min-height:42px;padding:9px 12px}
+#view-calculator .notice,#view-calculator .error,#view-calculator .muted{font-size:16px}
+@media(min-width:741px) and (max-width:1050px){
+ #view-calculator .fields:has(#model){grid-template-columns:1fr}
+ #view-calculator #model,#view-calculator #trim{font-size:20px}
+ #view-calculator .checks{grid-template-columns:1fr}
+ #view-calculator .hero .metric b{font-size:19px}
+}
+@media(max-width:740px){
+ #view-calculator .calculator-layout{grid-template-columns:1fr}
+ #view-calculator .checks{grid-template-columns:1fr}
+ #view-calculator .hero strong{font-size:38px}
+}
+@media(max-width:550px){
+ #view-calculator .fields{grid-template-columns:1fr}
+ #view-calculator .fields:has(#model){grid-template-columns:1fr}
+ #view-calculator .fields{gap:9px}
+ #view-calculator .panel{padding:12px}
+ #view-calculator #model,#view-calculator #trim{font-size:20px}
+ #view-calculator .metric b{font-size:18px}
+}
+@media(pointer:coarse){
+ #view-calculator input:not([type=checkbox]),#view-calculator select,#view-calculator button{min-height:44px}
+}
 @media print{
  @page{size:A4;margin:12mm}
  :root,body{background:#fff;color:#111}
