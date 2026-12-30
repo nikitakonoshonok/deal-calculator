@@ -211,7 +211,7 @@ const calculatorTemplate=()=>`<section class="view" id="view-calculator">
  </aside></div></section>`;
 function contractTemplate(){return `<section class="view" id="view-contract" hidden>
  <div class="contract-layout">
- <div><section class="panel"><h2>Информация о сделке</h2><div class="fields compact">
+ <div class="contract-column contract-client"><section class="panel"><h2>Информация о сделке</h2><div class="fields compact">
  <label class="wide">ФИО клиента<input id="clientName" type="text" autocomplete="off"></label>${textField('Телефон клиента','phone','tel','placeholder="+7..." required autocomplete="off"')}${textField('VIN','vin','text','maxlength="17" autocomplete="off"')}
  <label>Модель<textarea id="contractModel" readonly rows="2"></textarea></label><label>Комплектация<textarea id="contractTrim" readonly rows="2"></textarea></label>
  <label>Источник клиента<select id="source"><option value="">Не выбран</option>${choose(sources)}</select></label>
@@ -219,17 +219,17 @@ function contractTemplate(){return `<section class="view" id="view-contract" hid
  <label class="wide" id="companyField" hidden>Наименование юридического лица<input id="companyName"></label>
  <label>Дней на складе<input id="stockDays" type="number" min="0" step="1"></label>
  <label class="wide">Статус<select id="contractStatus">${choose(contractStatuses)}</select></label>
- <label class="wide">Комментарий<input id="comment" type="text"></label></div></section></div>
- <div><section class="panel"><div class="panel-heading"><h2>Трейд-ин</h2><label class="check"><input id="tradeEnabled" type="checkbox"> Да</label></div>
+ <label class="wide">Комментарий<input id="comment" type="text"></label></div></section>
+ <section class="panel"><h2>Выдача автомобиля</h2>${textField('Дата выдачи нового автомобиля','deliveryDate','date')}</section></div>
+ <div class="contract-column contract-center"><section class="panel"><div class="panel-heading"><h2>Трейд-ин</h2><label class="check"><input id="tradeEnabled" type="checkbox"> Да</label></div>
  <div class="fields compact" id="tradeFields" hidden><label class="wide">Марка и модель<input id="tradeModel"></label>${textField('Дата сдачи','tradeDate','date')}${textField('Цена авто в ТИ, ₽','tradePrice','number','min="0" step="0.01"')}</div></section>
  <section class="panel"><div class="panel-heading"><h2>Кредит</h2><label class="check"><input id="creditEnabled" type="checkbox"> Да</label></div>
- <div class="fields compact" id="creditFields" hidden>${textField('Банк','creditBank')}${textField('Дата подписания','creditDate','date')}${textField('Первоначальный взнос, ₽','creditDown','number','min="0" step="0.01"')}${textField('Сумма кредита, ₽','creditAmount','number','min="0" step="0.01"')}</div></section></div>
- <div><section class="panel"><h2>Выдача автомобиля</h2>${textField('Дата выдачи нового автомобиля','deliveryDate','date')}</section>
- <section class="panel"><h2>Список ДО (подарок)</h2><div class="equipment-head"><span>Наименование</span><span>Кол-во</span><span></span></div><div id="equipmentRows"></div><button class="light full" id="addEquipment">+ Добавить позицию</button></section></div>
- <aside><section class="hero contract-hero"><small>Цена автомобиля с подарком</small><strong id="contractPrice">—</strong>
+ <div class="fields compact" id="creditFields" hidden>${textField('Банк','creditBank')}${textField('Дата подписания','creditDate','date')}${textField('Первоначальный взнос, ₽','creditDown','number','min="0" step="0.01"')}${textField('Сумма кредита, ₽','creditAmount','number','min="0" step="0.01"')}</div></section>
+ <aside class="contract-summary"><section class="hero contract-hero"><small>Цена автомобиля с подарком</small><strong id="contractPrice">—</strong>
  <div class="metric total"><span>ЖОК</span><b id="contractJok">—</b></div><div class="metric"><span>Ж</span><b id="contractJ">—</b></div><div class="metric"><span>О</span><b id="contractO">—</b></div><div class="metric"><span>КВ</span><b id="contractK">—</b></div></section>
- <button id="saveDeal" class="full">Сохранить сделку</button><button class="light full" data-go="calculator">К расчёту</button><p id="contractMsg" role="status" class="notice"></p>
- </aside></div></section>`;}
+ <button id="saveDeal" class="full">Сохранить сделку</button><button class="light full" data-go="calculator">К расчёту</button><p id="contractMsg" role="status" class="notice"></p></aside></div>
+ <div class="contract-column contract-equipment"><section class="panel"><h2>Список ДО (подарок)</h2><div class="equipment-head"><span>Наименование</span><span>Кол-во</span><span></span></div><div id="equipmentRows"></div><button class="light full" id="addEquipment">+ Добавить позицию</button></section></div>
+ </div></section>`;}
 function historyTemplate(){return `<section class="view" id="view-history" hidden><h1>История сделок</h1>
  <section class="panel"><form id="historyForm" class="search-form"><label>Номер телефона клиента<input id="searchPhone" placeholder="+7..." type="tel" required autocomplete="off"></label><button type="submit" id="searchBtn">Найти сделки</button></form>
  <p id="historyMsg" role="status" class="notice"></p><div id="historyRows"></div><button id="historyMore" class="light" hidden>Загрузить ещё</button></section><div id="historyDetail" hidden></div></section>`;}

@@ -69,7 +69,7 @@ input::placeholder,textarea::placeholder{color:#819096}
 .notice{color:#006e63}
 .error{color:#aa2929}
 p.notice:empty,p.error:empty{display:none}
-.contract-layout{display:grid;grid-template-columns:minmax(0,1.23fr) minmax(0,1.13fr) minmax(0,1fr) minmax(0,1.03fr);gap:11px;align-items:start}
+.contract-layout{display:grid;grid-template-columns:minmax(0,1.10fr) minmax(0,1fr) minmax(0,.88fr);gap:11px;align-items:start}
 .contract-layout>div,.contract-layout>aside{min-width:0}
 .contract-layout .panel{padding:13px;margin-bottom:10px}
 .contract-layout .fields{gap:9px 9px}
@@ -124,7 +124,7 @@ details summary{font-weight:bold;cursor:pointer}
 }
 @media(min-width:980px) and (max-width:1199px){
  main{padding:10px}
- .contract-layout{gap:7px;grid-template-columns:minmax(0,1.23fr) minmax(0,1.13fr) minmax(0,1fr) minmax(0,1fr)}
+ .contract-layout{gap:7px;grid-template-columns:minmax(0,1.10fr) minmax(0,1fr) minmax(0,.88fr)}
  .contract-layout .panel{padding:10px 8px}
  .contract-layout .fields{gap:8px 6px}
  .contract-layout label{font-size:11px}
@@ -187,6 +187,32 @@ details summary{font-weight:bold;cursor:pointer}
 @media(pointer:coarse){
  #view-contract input:not([type=checkbox]),#view-contract select,#view-contract textarea,#view-contract button{min-height:44px;font-size:17px}
  #view-contract .equipment-row textarea,#view-contract .equipment-row .remove-equipment{height:44px;min-height:44px}
+}
+/* Контракт: данные и выдача слева, кредит/трейд-ин и итог по центру,
+   список подарочного оборудования справа. Размеры шрифтов сохранены. */
+#view-contract .contract-column{min-width:0}
+#view-contract .contract-client > .panel{margin-bottom:9px}
+#view-contract .contract-client > .panel:last-child{margin-bottom:0}
+#view-contract .contract-summary{min-width:0}
+#view-contract .contract-summary .hero{margin-bottom:8px;padding:14px}
+#view-contract .contract-summary .hero strong{margin:7px 0 10px}
+#view-contract .contract-summary .metric{padding:6px 0}
+#view-contract .contract-summary .metric.total{margin-bottom:3px}
+#view-contract .contract-summary .full+.full{margin-top:7px}
+#view-contract .contract-summary p{margin:6px 0 0}
+#view-contract .contract-equipment .equipment-row{margin-bottom:7px}
+@media(min-width:980px) and (max-height:820px) and (pointer:fine){
+ #view-contract .contract-center>.panel{padding-top:8px;padding-bottom:8px;margin-bottom:8px}
+ #view-contract .contract-center .panel-heading{margin-bottom:6px}
+ #view-contract .contract-center .fields{row-gap:5px}
+ #view-contract .contract-summary .hero{padding:10px 12px;margin-bottom:7px}
+ #view-contract .contract-summary .hero strong{margin:5px 0 7px}
+ #view-contract .contract-summary .metric{padding:4px 0}
+ #view-contract .contract-summary button{min-height:34px;padding:6px 10px}
+ #view-contract .contract-summary .full+.full{margin-top:6px}
+}
+@media(min-width:551px) and (max-width:979px){
+ #view-contract .contract-equipment{grid-column:1/-1}
 }
 /* Калькулятор: сбалансированный шрифт (20 px для модели и комплектации).
    Стили ограничены текущей вкладкой и не затрагивают контракт. */
